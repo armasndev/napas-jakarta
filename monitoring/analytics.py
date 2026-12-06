@@ -14,6 +14,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from app.db import connect
+
 
 def _empty(days: int) -> dict[str, Any]:
     return {
@@ -60,7 +62,9 @@ def _number(value: object, default: float = 0.0) -> float:
 
 def _day(value: object) -> str:
     if isinstance(value, datetime):
-        return value.astimezone(UTC).date().isoformat() if value.tzinfo else value.date().isoformat()
+        return (
+            value.astimezone(UTC).date().isoformat() if value.tzinfo else value.date().isoformat()
+        )
     text = str(value or "")
     try:
         return datetime.fromisoformat(text).date().isoformat()
@@ -68,7 +72,9 @@ def _day(value: object) -> str:
         return text[:10] if len(text) >= 10 else "unknown"
 
 
-def _dashboard_from_records(records: list[dict[str, Any]], days: int, source: str) -> dict[str, Any]:
+def _dashboard_from_records(
+    records: list[dict[str, Any]], days: int, source: str
+) -> dict[str, Any]:
     """Build an aggregate-only dashboard from records with no text access."""
     cutoff = datetime.now(UTC) - timedelta(days=days)
     answers: list[dict[str, Any]] = []
@@ -93,14 +99,18 @@ def _dashboard_from_records(records: list[dict[str, Any]], days: int, source: st
     result = _empty(days)
     result["source"] = source
     summary = result["summary"]
-    latencies = [_number(row.get("latency_ms")) for row in answers if row.get("latency_ms") is not None]
+    latencies = [
+        _number(row.get("latency_ms")) for row in answers if row.get("latency_ms") is not None
+    ]
     grounded = [row for row in answers if row.get("citation_grounded") is not None]
     summary.update(
         {
             "requests": len(answers),
             "p50_latency_ms": _percentile(latencies, 0.50),
             "p95_latency_ms": _percentile(latencies, 0.95),
-            "citation_rate": round(sum(bool(row.get("citation_grounded")) for row in grounded) / len(grounded), 4)
+            "citation_rate": round(
+                sum(bool(row.get("citation_grounded")) for row in grounded) / len(grounded), 4
+            )
             if grounded
             else None,
             "feedback_total": len(feedback),
@@ -109,7 +119,9 @@ def _dashboard_from_records(records: list[dict[str, Any]], days: int, source: st
             "error_count": sum(bool(row.get("error_type")) for row in answers),
             "abstention_count": sum(bool(row.get("abstention_type")) for row in answers),
             "tokens": int(sum(_number(row.get("token_usage")) for row in answers)),
-            "estimated_cost_usd": round(sum(_number(row.get("estimated_cost")) for row in answers), 6),
+            "estimated_cost_usd": round(
+                sum(_number(row.get("estimated_cost")) for row in answers), 6
+            ),
         }
     )
 
@@ -118,7 +130,9 @@ def _dashboard_from_records(records: list[dict[str, Any]], days: int, source: st
         by_day[_day(row.get("created_at"))].append(row)
     for day in sorted(by_day):
         rows = by_day[day]
-        day_latencies = [_number(row.get("latency_ms")) for row in rows if row.get("latency_ms") is not None]
+        day_latencies = [
+            _number(row.get("latency_ms")) for row in rows if row.get("latency_ms") is not None
+        ]
         result["requests_by_day"].append({"date": day, "requests": len(rows)})
         result["latency_by_day"].append(
             {
@@ -177,11 +191,10 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
 
 
 def _from_postgres(dsn: str, days: int) -> dict[str, Any]:
-    import psycopg
 
     # Deliberately select telemetry columns only; question and comment fields
     # never cross the database boundary into the dashboard process.
-    with psycopg.connect(dsn) as connection:
+    with connect(dsn) as connection:
         cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat()
         rows = connection.execute(
             """SELECT created_at, event, route, retrieval_mode, citation_grounded,
@@ -210,7 +223,9 @@ def _from_postgres(dsn: str, days: int) -> dict[str, Any]:
     return _dashboard_from_records(records, days, "PostgreSQL aggregates")
 
 
-def load_dashboard(days: int = 30, *, dsn: str | None = None, path: str | Path | None = None) -> dict[str, Any]:
+def load_dashboard(
+    days: int = 30, *, dsn: str | None = None, path: str | Path | None = None
+) -> dict[str, Any]:
     """Return a bounded, aggregate-only monitoring snapshot.
 
     PostgreSQL failures intentionally fall back to local JSONL so monitoring

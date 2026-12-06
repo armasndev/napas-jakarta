@@ -5,10 +5,32 @@ The schema is owned by Alembic (``migrations/``); nothing here creates tables.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterable
 from datetime import date, datetime
 
 from .models import Measurement
+
+CONNECT_ATTEMPTS = 3
+CONNECT_TIMEOUT_SECONDS = 5
+
+
+def connect(dsn: str, attempts: int = CONNECT_ATTEMPTS, delay: float = 1.0):
+    """Open a PostgreSQL connection, retrying while a slept database wakes up.
+
+    A healthy database answers the first attempt, so this adds no latency in
+    normal operation; only a failed connect waits (1s, then 2s) before retrying.
+    """
+    import psycopg
+
+    for attempt in range(attempts):
+        try:
+            return psycopg.connect(dsn, connect_timeout=CONNECT_TIMEOUT_SECONDS)
+        except psycopg.OperationalError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(delay * 2**attempt)
+    raise ValueError("attempts must be at least 1")
 
 
 def publish_measurements(measurements: Iterable[Measurement], dsn: str) -> int:
@@ -17,7 +39,7 @@ def publish_measurements(measurements: Iterable[Measurement], dsn: str) -> int:
     import psycopg
 
     try:
-        with psycopg.connect(dsn) as connection:
+        with connect(dsn) as connection:
             for item in rows:
                 connection.execute(
                     """INSERT INTO measurements
@@ -52,7 +74,7 @@ def load_measurements_from_db(dsn: str) -> list[Measurement]:
     import psycopg
 
     try:
-        with psycopg.connect(dsn) as connection:
+        with connect(dsn) as connection:
             rows = connection.execute(
                 """SELECT station_id, station_name, district, observed_at, pollutant,
                           concentration, concentration_unit, ispu_value, ispu_category, source,
@@ -86,7 +108,7 @@ def record_ingestion_run(report: dict, dsn: str) -> None:
     import psycopg
 
     try:
-        with psycopg.connect(dsn) as connection:
+        with connect(dsn) as connection:
             connection.execute(
                 """INSERT INTO ingestion_runs
                 (finished_at, source_url, source_status, measurement_rows, source_error)
@@ -110,7 +132,7 @@ def load_latest_ingestion_run(dsn: str) -> dict | None:
     import psycopg
 
     try:
-        with psycopg.connect(dsn) as connection:
+        with connect(dsn) as connection:
             row = connection.execute(
                 """SELECT finished_at, source_url, source_status, measurement_rows, source_error
                    FROM ingestion_runs ORDER BY finished_at DESC LIMIT 1"""
@@ -140,7 +162,7 @@ def publish_historical_city(rows: Iterable[dict], dsn: str) -> int:
         return float(value)
 
     try:
-        with psycopg.connect(dsn) as connection:
+        with connect(dsn) as connection:
             for row in values:
                 observed_date = row.get("date")
                 if isinstance(observed_date, datetime):
@@ -177,7 +199,7 @@ def load_historical_city_from_db(dsn: str) -> list[dict]:
     import psycopg
 
     try:
-        with psycopg.connect(dsn) as connection:
+        with connect(dsn) as connection:
             rows = connection.execute(
                 """SELECT observed_date, pm10, pm2_5, us_aqi, source
                    FROM historical_city_air_quality ORDER BY observed_date"""

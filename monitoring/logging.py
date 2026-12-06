@@ -9,6 +9,8 @@ from threading import RLock
 from time import monotonic
 from typing import Any
 
+from app.db import connect
+
 _JSONL_LOCK = RLock()
 _LAST_JSONL_CLEANUP: dict[Path, float] = {}
 
@@ -38,7 +40,7 @@ def cleanup_expired_interactions(dsn: str, retention_days: int | None = None) ->
     import psycopg
 
     try:
-        with psycopg.connect(configured_dsn) as connection:
+        with connect(configured_dsn) as connection:
             # Earlier deployments store ISO-8601 timestamps as text, so parse
             # before comparing to the explicit UTC cutoff.
             result = connection.execute(
@@ -76,16 +78,19 @@ def cleanup_expired_jsonl(
     removed = 0
     with _JSONL_LOCK:
         try:
-            with target.open("r", encoding="utf-8") as source, temporary.open(
-                "w", encoding="utf-8"
-            ) as destination:
+            with (
+                target.open("r", encoding="utf-8") as source,
+                temporary.open("w", encoding="utf-8") as destination,
+            ):
                 for line in source:
                     try:
                         record = json.loads(line)
                     except json.JSONDecodeError:
                         destination.write(line)
                         continue
-                    created_at = _created_at(record.get("created_at")) if isinstance(record, dict) else None
+                    created_at = (
+                        _created_at(record.get("created_at")) if isinstance(record, dict) else None
+                    )
                     if created_at is not None and created_at < cutoff:
                         removed += 1
                         continue
@@ -127,7 +132,7 @@ def log_interaction(payload: dict[str, Any]) -> str:
         try:
             import psycopg
 
-            with psycopg.connect(dsn) as connection:
+            with connect(dsn) as connection:
                 connection.execute(
                     """INSERT INTO interactions
                     (id, interaction_id, session_id, created_at, event, question, answer_text, rewritten_query, route,

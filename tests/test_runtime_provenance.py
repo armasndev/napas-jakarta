@@ -32,7 +32,7 @@ def test_ingestion_run_round_trip_contract(monkeypatch):
         def __exit__(self, *_):
             return False
 
-    fake_psycopg = types.SimpleNamespace(connect=lambda _: Connection(), Error=Exception)
+    fake_psycopg = types.SimpleNamespace(connect=lambda _, **_kw: Connection(), Error=Exception)
     monkeypatch.setitem(sys.modules, "psycopg", fake_psycopg)
     report = {
         "fetched_at": "2026-09-08T00:00:00+00:00",

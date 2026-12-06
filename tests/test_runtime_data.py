@@ -68,7 +68,7 @@ def test_publish_historical_city_converts_csv_blanks_to_null(monkeypatch):
     class FakeError(Exception):
         pass
 
-    fake_psycopg = SimpleNamespace(connect=lambda _dsn: FakeConnection(), Error=FakeError)
+    fake_psycopg = SimpleNamespace(connect=lambda _dsn, **_kw: FakeConnection(), Error=FakeError)
     monkeypatch.setitem(sys.modules, "psycopg", fake_psycopg)
     from app.db import publish_historical_city
 
