@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from app import retrieval
 from evaluation.eval_gold_review_30_retrieval import evaluate as evaluate_gold_retrieval
 from evaluation.eval_gold_review_30_retrieval import load_rows
 from evaluation.finalize_gold_review import (
@@ -69,19 +70,29 @@ def test_multi_turn_context_and_separation_from_120():
 
 
 def _write_export(path: Path, rows, status="Approved", chunk_ids=None):
-    fields = ["question_id", "status", "human_relevant_chunk_ids", "reviewer", "reviewed_at", "correction_notes"]
+    fields = [
+        "question_id",
+        "status",
+        "human_relevant_chunk_ids",
+        "reviewer",
+        "reviewed_at",
+        "correction_notes",
+    ]
     with path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         for row in rows:
-            writer.writerow({
-                "question_id": row["question_id"],
-                "status": status,
-                "human_relevant_chunk_ids": chunk_ids or row["proposed_relevant_chunks"][0]["chunk_id"],
-                "reviewer": "tester",
-                "reviewed_at": "2026-09-07",
-                "correction_notes": "accepted" if status != "Rejected" else "not supported",
-            })
+            writer.writerow(
+                {
+                    "question_id": row["question_id"],
+                    "status": status,
+                    "human_relevant_chunk_ids": chunk_ids
+                    or row["proposed_relevant_chunks"][0]["chunk_id"],
+                    "reviewer": "tester",
+                    "reviewed_at": "2026-09-07",
+                    "correction_notes": "accepted" if status != "Rejected" else "not supported",
+                }
+            )
 
 
 def test_finalizer_refuses_pending_and_accepts_complete_export(tmp_path):
@@ -111,15 +122,18 @@ def test_finalizer_rejects_unknown_chunk(tmp_path):
         finalize(PACKET, export, tmp_path / "final.jsonl")
 
 
-def test_human_reviewed_retrieval_artifact_uses_chunk_labels_and_selects_shipped_mode():
+def test_human_reviewed_retrieval_artifact_uses_chunk_labels_and_selects_shipped_mode(
+    monkeypatch,
+):
+    # The shipped image omits the optional `retrieval` extra, so rerank uses its lexical
+    # fallback; pin that so a local cross-encoder install (or download) cannot flip the winner.
+    monkeypatch.setattr(retrieval, "_cross_encoder", lambda: None)
     result = evaluate_gold_retrieval()
     assert result["status"] == "human_reviewed"
     assert result["human_reviewed_rows"] == 30
     assert result["relevance_unit"].startswith("human_relevant_chunk_ids")
     assert result["selected_mode"] == "hybrid"
-    assert {row["mode"] for row in result["modes"]} == {
-        "bm25", "dense", "hybrid", "hybrid_rerank"
-    }
+    assert {row["mode"] for row in result["modes"]} == {"bm25", "dense", "hybrid", "hybrid_rerank"}
     assert all(row["questions"] == 30 for row in result["modes"])
     assert all("language_hit_rate_at_5" in row for row in result["modes"])
     assert all("topic_hit_rate_at_5" in row for row in result["modes"])
