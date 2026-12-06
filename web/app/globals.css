@@ -1065,14 +1065,6 @@ textarea {
 }
 
 @media (min-width: 981px) {
-  .napas-chat-shell[data-suggestions-visible="true"] .napas-chat-content {
-    padding-bottom: 285px !important;
-  }
-
-  .napas-chat-shell[data-suggestions-visible="true"] .napas-chat-scroll {
-    scroll-padding-bottom: 285px;
-  }
-
   .napas-chat-content {
     padding: 14px clamp(16px, 1.5vw, 24px) 18px !important;
   }
